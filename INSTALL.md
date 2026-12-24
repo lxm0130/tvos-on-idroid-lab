@@ -16,13 +16,22 @@
 
 助手备份启动配置为 launchd.plist.tvdropbak，正常流程自动还原并核对哈希。无线中断时，先重连同一设备，在解压目录的命令行设置 TV_ADDR 与 TV_SERIAL 后运行 py -3 bridge.py restore。仅在备份存在且配置符合预期时执行。恢复不卸载已安装的应用；可在 tvOS 主屏幕尝试长按移除。若任务尚未处理且不想继续，在 Android 设置中清除 **TV Drop** 数据，不要清除 iDroid 数据。失败安装可能留下空容器。
 
-## 源码构建
+## 源码构建（TV Drop 2.0）
 
-在仓库根目录运行 outputs/ipa/build.ps1（Windows、PowerShell 7、JDK 21、Android SDK 36、build-tools 36.0.0）。先配置 JAVA_HOME。脚本创建本地调试签名，不得将密钥提交仓库。
-进入 outputs/ipa 后用 Zig 0.14.1 构建助手：
+在仓库根目录使用 **PowerShell 7** 运行 `outputs/ipa/build.ps1`（依赖：JDK 21、Android SDK 36、`build-tools 36.0.0`、Zig 0.14.1）。先配置 `JAVA_HOME`：
 
+    $env:JAVA_HOME = "C:\Program Files\Eclipse Adoptium\<jdk-21-dir>"
+    pwsh -NoProfile -ExecutionPolicy Bypass -File .\outputs\ipa\build.ps1
+
+脚本会自动完成以下工作：
+1. 调用 **Zig 0.14.1** 将 `outputs/ipa/installer.c` 编译为 `arm64-apple-tvos27.0` 目标并附带 `inst.plist` 权限签名，输出 `outputs/ipa/TVDropInstall` 并打入 APK 的 `assets/TVDropInstall`。
+2. 编译 `Main.java`、`IpaPayload.java`、`AdbClient.java`、`Bplist.java`（兼容 `--release 8`），经 `d8`、`aapt2`、`zipalign` 打包并用本地调试签名输出 `outputs/ipa/TV-Drop.apk`（不得将 `.jks` 密钥提交仓库）。
+
+如需单独手动编译 `TVDropInstall` 或演示应用 `DropTest`：
+
+    cd outputs\ipa
     zig clang -target arm64-apple-tvos27.0 -O2 -c installer.c -o drop.o
     zig build-exe drop.o -target aarch64-tvos.27.0 -L. -lc -femit-bin=TVDropInstall -O ReleaseSmall --entitlements inst.plist
     py -3 bridge.py check DropTest.ipa
 
-主程序、注册助手和演示应用源码见同目录；dropinfo 是演示应用的 Info.plist。demo 的编译目标相同，使用 dropapp.c 和 dropapp.plist，输出 DropTest；按 Payload/DropTest.app/{Info.plist,DropTest} 结构压缩为 IPA。
+`installer.c` 在检测到 `/usr/libexec/TVDropInbox/.overwrite` 标记时支持安全覆盖更新（将旧 `Package.app` 暂存为 `Package.app.tvdropold`，失败自动回滚）。demo 的编译目标相同，使用 `dropapp.c` 和 `dropapp.plist`，输出 `DropTest`；按 `Payload/DropTest.app/{Info.plist,DropTest}` 结构压缩为 IPA。

@@ -1,8 +1,8 @@
 # tvOS on iDroid Lab
 
-用 **TV Drop** 在 Android 手机上选择 IPA，通过 Windows 电脑把自编译应用安装到 iDroid 的 tvOS 主屏幕。安装完成后，从主屏幕打开应用不需要电脑。
+用 **TV Drop 2.0** 在 Android 手机上**免电脑独立安装**（或通过 Windows 电脑辅助安装）自编译 / 未加密 ARM64 tvOS 应用到 iDroid 主屏幕。安装完成后，从主屏幕打开应用不需要电脑。
 
-**[下载 TV Drop 0.1.0 安装套件](https://github.com/lxm0130/tvos-on-idroid-lab/releases/download/v0.1.0/TV-Drop-0.1.0.zip)** · [版本说明](https://github.com/lxm0130/tvos-on-idroid-lab/releases/tag/v0.1.0) · [故障恢复与源码构建](INSTALL.md) · [实测结果](RESULTS.md)
+**[下载最新 Release](https://github.com/lxm0130/tvos-on-idroid-lab/releases)** · [TV Drop 0.1.0 套件](https://github.com/lxm0130/tvos-on-idroid-lab/releases/download/v0.1.0/TV-Drop-0.1.0.zip) · [故障恢复与源码构建](INSTALL.md) · [实测结果](RESULTS.md)
 
 > **独立实验项目，非官方发行版。** 原项目 [tiann/iDroid](https://github.com/tiann/iDroid) 由 [@tiann](https://github.com/tiann) 和 [iDroid 贡献者](https://github.com/tiann/iDroid/graphs/contributors) 开发。本仓库由 [@lxm0130](https://github.com/lxm0130) 整理、适配与实机验证。详见 [上游作者和文件来源](CREDITS.md) · [GPL-3.0-or-later](LICENSE)。
 
@@ -13,7 +13,59 @@
 - **包格式**：仅限有权使用、可信的未加密 tvOS 真机应用，单个主应用、单架构 ARM64、包含代码签名。不支持 iPhone/iPad 包、模拟器包、多架构、扩展、符号链接或加密的 App Store 包。未验证 Infuse。压缩包与解压内容分别不得超过 512 MiB；大包可能超时。
 - **请先备份**：安装会临时修改 iDroid 客户系统的启动配置并重启两次。TV Drop 是调试版，检查签名结构但不验证发布者身份，只在可信局域网和测试设备上使用。若无法使用 run-as，请停在第 2 步。
 
-## 快速开始：把 Drop Test 装到主屏幕
+## 两种安装模式总览
+
+| 模式 | 适用场景 | 依赖 | 特性 |
+|---|---|---|---|
+| **模式一：手机免电脑独立安装（TV Drop 2.0，推荐）** | 日常随时在手机上装/更新/看日志 | 手机开启本机无线调试（默认 `127.0.0.1:5555`） | 内置 ADB 客户端与 `bplist00` 引擎、内嵌 `TVDropInstall`、支持覆盖更新、可选跳过 `PlugIns/`、已装应用列表、一键恢复与诊断日志 |
+| **模式二：Windows PC 辅助安装（兼容旧版）** | 无法开启 `127.0.0.1:5555` 或习惯电脑操作 | Windows + Python 3 + `adb` | 通过 `bridge.py` + `Start.cmd` 校验并推送，适合离线核对 SHA256 与大包排查 |
+
+---
+
+## 模式一：手机免电脑独立安装（TV Drop 2.0）
+
+TV Drop 2.0 已内置纯 Java ADB 客户端（`AdbClient.java`）、`bplist00` 补丁引擎（`Bplist.java`）以及编译好的 `TVDropInstall`（打包在 APK `assets/` 内），**无需电脑、无需 Shizuku、无需 Termux**。
+
+### 1. 安装 TV Drop 2.0 APK
+
+- 从源码构建（见 [INSTALL.md](INSTALL.md) 运行 `outputs/ipa/build.ps1`）或下载 APK 后安装到手机：
+  ~~~powershell
+  adb install -r .\TV-Drop.apk
+  ~~~
+- 把需要安装的 `.ipa` 文件放入手机「下载」目录（如 `DropTest.ipa`）。
+
+### 2. 开启手机本机无线调试端口（仅需一次或重启后）
+
+在手机「开发者选项 → 无线调试」开启无线调试。如果本机端口不是 `5555`（例如 Android 11+ 动态端口），可在 TV Drop 界面直接修改为实际显示的 `IP:端口`；也可通过电脑执行一次：
+
+~~~powershell
+adb tcpip 5555
+~~~
+
+### 3. 在手机上授权并安装
+
+1. 打开 **TV Drop 2.0**，默认地址为 `127.0.0.1:5555`。
+2. 点击 **「连接并检测 iDroid」**。首次连接时手机会弹出调试授权提示，勾选「始终允许」并点 **「允许」**。
+   - 状态显示 `已连接 · <序列号> · iDroid 就绪` 即表示可用。
+3. 点击 **「选择 IPA 文件」** 选中目标 `.ipa`（支持未加密单架构 ARM64 tvOS 包，上限 512 MiB）。
+4. 按需勾选两个选项：
+   - **忽略 `PlugIns/` 与 `Watch/` 扩展目录**：默认开启，方便测试带有 Top Shelf 等扩展的复杂包。
+   - **允许覆盖更新同名应用**：默认关闭；开启后会在写入新包前自动备份旧的 `Package.app`，失败自动回滚。
+5. 点击 **「本机直接安装到 tvOS」**，保持手机解锁等待执行记录完成 1/7 ～ 7/7：
+   - 自动备份 `launchd.plist` → 流式推送应用包 → 写入 `TVDropInstall` → 注入 LaunchDaemon → 重启 iDroid 并等待注册 → 自动还原原始 `launchd.plist` 并校验 SHA-256 → 再次重启 iDroid。
+6. 看到 **`✓ 已注册 <Bundle ID>！`** 后，切回 iDroid 的 tvOS 主屏幕打开新应用即可。
+
+### 4. 手机端内置工具
+
+- **已装应用**：直接读取容器内各应用的 `Info.plist`，显示名称、版本与 Bundle ID。
+- **恢复启动配置**：若上次安装意外中断，一键从 `launchd.plist.tvdropbak` 还原并清理临时文件。
+- **查看诊断日志**：一键查看 `TVDropInstall.log`、`ikernel.log` 末尾 80 行以及 `kodi.log` 的关键错误行（如 `AVAudioSession 561015905`、EventServer/JSON-RPC 状态）。
+
+---
+
+## 模式二：Windows PC 辅助安装（兼容旧版）
+
+如果你不想在手机端开启 `127.0.0.1:5555`，或希望通过电脑管理，仍然可以完整使用 `bridge.py` 流程（TV Drop 2.0 底部保留了 **「旧版兼容：提交给电脑助手 (job.ipa)」** 按钮）。
 
 ### 1. 准备 Windows 和手机
 
@@ -88,7 +140,7 @@ adb -s $env:TV_ADDR push .\DropTest.ipa /sdcard/Download/DropTest.ipa
 ~~~
 
 1. 手机上打开 **TV Drop → 选择 IPA 文件 → 下载 → DropTest.ipa**。
-2. 检查标识符为 **dev.lab.tvdrop.sample**，点击「确认安装」。应用包会传至电脑内存进行复核，然后写入 iDroid。
+2. 检查标识符为 **dev.lab.tvdrop.sample**，点击 **「旧版兼容：提交给电脑助手 (job.ipa)」**（若为 0.1.0 版则是「确认安装」）。应用包会传至电脑内存进行复核，然后写入 iDroid。
 3. 保持手机解锁、电脑助手运行和无线连接稳定。iDroid 会重启两次。不要同时运行第二个助手。
 4. 电脑依次出现 **REGISTERED dev.lab.tvdrop.sample** 和 **restored**，表示已注册并恢复启动配置。返回 tvOS 主屏幕，选中新图标并按确认键。示例没有自定义图标，可能显示白色占位图。
 

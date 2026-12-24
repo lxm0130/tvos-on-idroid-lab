@@ -35,28 +35,49 @@ int main(){
  if(!id||!ws||BOOL1(O(id,"lowercaseString"),"hasPrefix:",STR("com.apple.")))return 2;
  if(!BOOL1(ONE(info,"objectForKey:",STR("CFBundleSupportedPlatforms")),"containsObject:",STR("AppleTVOS")))return 2;
  int installed=BOOL1(ws,"applicationIsInstalled:",id);
- printf("before installed=%d\n",installed);fflush(0);
- if(installed){printf("EXISTS\n");fflush(0);return 5;}
+ int allow_overwrite=BOOL1(fm,"fileExistsAtPath:",STR("/usr/libexec/TVDropInbox/.overwrite"));
+ printf("before installed=%d overwrite=%d\n",installed,allow_overwrite);fflush(0);
+ if(installed&&!allow_overwrite){printf("EXISTS\n");fflush(0);return 5;}
  P dir=container("MCMAppContainer",id);if(!dir)return 3;
  P data=container("MCMAppDataContainer",id);if(!data)return 4;
  P dst=ONE(dir,"stringByAppendingPathComponent:",STR("Package.app")),err=0;
- if(BOOL1(fm,"fileExistsAtPath:",dst)){printf("OCCUPIED\n");fflush(0);return 5;}
- {
- if(installed)return 5;
- int copied=M(_Bool,fm,"copyItemAtPath:toPath:error:",P,P,P*)src,dst,&err);
- printf("copy=%d err=%s\n",copied,desc(err));fflush(0);if(!copied)return 6;
+ P oldbak=ONE(dir,"stringByAppendingPathComponent:",STR("Package.app.tvdropold"));
+ int had_existing=BOOL1(fm,"fileExistsAtPath:",dst);
+ if(had_existing&&!allow_overwrite){printf("OCCUPIED\n");fflush(0);return 5;}
+ if(had_existing&&allow_overwrite){
+  if(BOOL1(fm,"fileExistsAtPath:",oldbak))M(_Bool,fm,"removeItemAtPath:error:",P,P)oldbak,&err);
+  err=0;
+  int moved=M(_Bool,fm,"moveItemAtPath:toPath:error:",P,P,P*)dst,oldbak,&err);
+  printf("backup_old=%d err=%s\n",moved,desc(err));fflush(0);
+  if(!moved)return 5;
  }
- if(!installed){
+ {
+ err=0;
+ int copied=M(_Bool,fm,"copyItemAtPath:toPath:error:",P,P,P*)src,dst,&err);
+ printf("copy=%d err=%s\n",copied,desc(err));fflush(0);
+ if(!copied){
+  if(had_existing&&allow_overwrite)M(_Bool,fm,"moveItemAtPath:toPath:error:",P,P,P*)oldbak,dst,&err);
+  return 6;
+ }
+ }
  int r=M(_Bool,ws,"_LSPrivateRebuildApplicationDatabasesForSystemApps:internal:user:",_Bool,_Bool,_Bool)1,0,0);
  printf("rebuild=%d\n",r);fflush(0);sleep(3);
- }
  P proxy=ONE(cls("LSApplicationProxy"),"applicationProxyForIdentifier:",id);
  P actual=O(O(proxy,"bundleURL"),"path");
  printf("after installed=%d path=%s type=%s\n",BOOL1(ws,"applicationIsInstalled:",id),desc(actual),desc(O(proxy,"applicationType")));fflush(0);
  if(!BOOL1(ws,"applicationIsInstalled:",id)||!BOOL1(O(actual,"stringByStandardizingPath"),"isEqual:",O(dst,"stringByStandardizingPath"))){
- if(!BOOL1(ws,"applicationIsInstalled:",id)){
- int rolled=M(_Bool,fm,"removeItemAtPath:error:",P,P)dst,&err);
- printf("unregistered rollback=%d\n",rolled);fflush(0);}
- return 7;}
+  if(had_existing&&allow_overwrite){
+   M(_Bool,fm,"removeItemAtPath:error:",P,P)dst,&err);
+   int restored=M(_Bool,fm,"moveItemAtPath:toPath:error:",P,P,P*)oldbak,dst,&err);
+   printf("rollback_old=%d\n",restored);fflush(0);
+  }else if(!BOOL1(ws,"applicationIsInstalled:",id)){
+   int rolled=M(_Bool,fm,"removeItemAtPath:error:",P,P)dst,&err);
+   printf("unregistered rollback=%d\n",rolled);fflush(0);
+  }
+  return 7;
+ }
+ if(had_existing&&allow_overwrite&&BOOL1(fm,"fileExistsAtPath:",oldbak)){
+  M(_Bool,fm,"removeItemAtPath:error:",P,P)oldbak,&err);
+ }
  printf("REGISTERED %s\n",desc(id));fflush(0);return 0;
 }
