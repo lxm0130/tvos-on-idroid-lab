@@ -2,13 +2,13 @@
 
 用 **TV Drop 2.0** 在 Android 手机上**免电脑独立安装**（或通过 Windows 电脑辅助安装）自编译 / 未加密 ARM64 tvOS 应用到 iDroid 主屏幕。安装完成后，从主屏幕打开应用不需要电脑。
 
-**[下载最新 Release](https://github.com/lxm0130/tvos-on-idroid-lab/releases)** · [TV Drop 0.1.0 套件](https://github.com/lxm0130/tvos-on-idroid-lab/releases/download/v0.1.0/TV-Drop-0.1.0.zip) · [故障恢复与源码构建](INSTALL.md) · [实测结果](RESULTS.md)
+**[下载最新 Release](https://github.com/lxm0130/tvos-on-idroid-lab/releases)** · [TV Drop 0.1.0 套件](https://github.com/lxm0130/tvos-on-idroid-lab/releases/download/v0.1.0/TV-Drop-0.1.0.zip) · [新手机从零配置](NEW_DEVICE.md) · [故障恢复与源码构建](INSTALL.md) · [实测结果](RESULTS.md)
 
 > **独立实验项目，非官方发行版。** 原项目 [tiann/iDroid](https://github.com/tiann/iDroid) 由 [@tiann](https://github.com/tiann) 和 [iDroid 贡献者](https://github.com/tiann/iDroid/graphs/contributors) 开发。本仓库由 [@lxm0130](https://github.com/lxm0130) 整理、适配与实机验证。详见 [上游作者和文件来源](CREDITS.md) · [GPL-3.0-or-later](LICENSE)。
 
 ## 先确认适用范围
 
-- **已经实测**：Xperia 1 VII、Android 16、iDroid 0.12.0、tvOS 27.3。其他组合未验证。无需外接显示器即可测试安装。
+- **已经实测**：Xperia 1 VII（Android 16）与 Xperia 1 IV（Android 14、`SM8450`），均为 iDroid `0.12.0` (`versionCode=1498`)、tvOS `27.3`。其他组合未验证。无需外接显示器即可测试安装与声音。新手机迁移步骤见 [NEW_DEVICE.md](NEW_DEVICE.md) 与 [scripts/setup-tv-audio.ps1](scripts/setup-tv-audio.ps1)。
 - **安装套件只负责装应用**。它不会安装 tvOS、修改手机固件或自动启用本仓库的音频、GPU、网盘实验。
 - **包格式**：仅限有权使用、可信的未加密 tvOS 真机应用，单个主应用、单架构 ARM64、包含代码签名。不支持 iPhone/iPad 包、模拟器包、多架构、扩展、符号链接或加密的 App Store 包。未验证 Infuse。压缩包与解压内容分别不得超过 512 MiB；大包可能超时。
 - **请先备份**：安装会临时修改 iDroid 客户系统的启动配置并重启两次。TV Drop 是调试版，检查签名结构但不验证发布者身份，只在可信局域网和测试设备上使用。若无法使用 run-as，请停在第 2 步。
@@ -175,7 +175,7 @@ py -3 bridge.py restore
 |---|---|---|
 | TV Drop | [Android 选择器及安装助手](outputs/ipa/) · [构建方法](INSTALL.md) | 两个自编译应用注册、重启后启动 |
 | 原生应用 | [Sync Lab](outputs/tvinstall/) · [LaunchServices 诊断](outputs/native/) | UIKit scene、1920×1080 窗口 |
-| 音频 | [虚拟声卡](guest/audio/) · [构建脚本](scripts/build-tv-audio.sh) · [路由探针](outputs/route/) | HDMI 已实测；源码重建版待复测 |
+| 音频 | [虚拟声卡](guest/audio/) · [构建脚本](scripts/build-tv-audio.sh) · [迁移与部署脚本](scripts/setup-tv-audio.ps1) · [新机配置](NEW_DEVICE.md) | 48 kHz 双声道已在 Xperia 1 VII (Android 16) 与 Xperia 1 IV (Android 14) 实测出声 |
 | 图像桥接 | [NV12 发送端](work/gpu.c) · [Android GLES 接收端](work/Gpu.java) | 本机 TCP + 三块 SSBO，不是跨系统零复制 |
 | 媒体库 | [WebDAV、MKV、HLS](outputs/mkv/) · [HLS 探针](work/hls.c) | 分段读取和约 4.7 秒片头，不是整片播放 |
 | 指标 | [结果说明](RESULTS.md) · [统计脚本](scripts/metrics.py) | 60 秒测试数据，非端到端音画延迟测量 |
