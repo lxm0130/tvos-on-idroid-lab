@@ -219,8 +219,7 @@ final class AdbClient implements AutoCloseable {
                     int n = readUpTo(rawIn, rawBuf);
                     if (n > 0) {
                         byte[] toEncode = n == rawBuf.length ? rawBuf : trim(rawBuf, n);
-                        byte[] b64 = encoder.encode(toEncode);
-                        send(CMD_WRTE, localId, remoteId, b64);
+                        send(CMD_WRTE, localId, remoteId, encoder.encode(toEncode));
                     } else {
                         send(CMD_WRTE, localId, remoteId, new byte[]{'\n'});
                         eofSent = true;

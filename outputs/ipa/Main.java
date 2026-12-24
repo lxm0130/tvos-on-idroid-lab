@@ -67,7 +67,7 @@ public class Main extends Activity {
     private File stage, job, result;
     private EditText addrInput;
     private TextView connStatus, pkgStatus, progressLog;
-    private Button btnConnect, btnPick, btnInstall, btnApps, btnRestore, btnLogs, btnLegacyPc;
+    private Button btnConnect, btnQuickPick, btnPick, btnInstall, btnApps, btnRestore, btnLogs, btnLegacyPc;
     private CheckBox chkSkipPlugins, chkOverwrite;
     private String selectedBundleId;
     private boolean busy;
@@ -135,6 +135,7 @@ public class Main extends Activity {
         busy = b;
         runOnUiThread(() -> {
             btnConnect.setEnabled(!b);
+            btnQuickPick.setEnabled(!b);
             btnPick.setEnabled(!b);
             btnInstall.setEnabled(!b && stage.isFile() && selectedBundleId != null);
             btnApps.setEnabled(!b);
@@ -202,7 +203,8 @@ public class Main extends Activity {
         // Card 2: IPA Install
         LinearLayout instCard = card(body);
         label(instCard, "安装 / 更新 IPA", 15, TEXT_MAIN, true);
-        btnPick = makeBtn(instCard, "选择 IPA 文件", true);
+        btnQuickPick = makeBtn(instCard, "扫描 Download 选包（推荐 · 防卡死）", true);
+        btnPick = makeBtn(instCard, "使用系统文件选择器选包（备用）", false);
         pkgStatus = label(instCard, "尚未选择安装包（支持未加密单架构 ARM64 tvOS 包，上限 512 MiB）", 13, TEXT_SUB, false);
 
         chkSkipPlugins = new CheckBox(this);
@@ -254,6 +256,7 @@ public class Main extends Activity {
 
         // Listeners
         btnConnect.setOnClickListener(v -> testConnection());
+        btnQuickPick.setOnClickListener(v -> quickPickIpa());
         btnPick.setOnClickListener(v -> startActivityForResult(
                 new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 42));
         btnInstall.setOnClickListener(v -> installStandalone());
@@ -320,6 +323,97 @@ public class Main extends Activity {
                 appendLog("[连接失败] " + e.getMessage());
             } finally {
                 setBusy(false);
+            }
+        }).start();
+    }
+
+    private void quickPickIpa() {
+        if (busy) return;
+        setBusy(true);
+        appendLog("[选包] 正在扫描 /sdcard/Download 下的 .ipa 文件…");
+        new Thread(() -> {
+            try (AdbClient adb = openAdb()) {
+                String out = adb.shell(
+                        "find /sdcard/Download /sdcard/Documents -maxdepth 3 -type f -iname '*.ipa' 2>/dev/null | sort")
+                        .text().replace("\r\n", "\n").trim();
+                if (out.isEmpty()) {
+                    runOnUiThread(() -> {
+                        pkgStatus.setText("在 /sdcard/Download 与 /sdcard/Documents 未找到 .ipa 文件");
+                        pkgStatus.setTextColor(TEXT_ERR);
+                        setBusy(false);
+                    });
+                    appendLog("[选包] 未找到 .ipa 文件");
+                    return;
+                }
+                String[] paths = out.split("\\n");
+                String[] labels = new String[paths.length];
+                for (int i = 0; i < paths.length; i++) {
+                    String p = paths[i].trim();
+                    paths[i] = p;
+                    int idx = p.lastIndexOf('/');
+                    labels[i] = idx >= 0 ? p.substring(idx + 1) + "\n" + p : p;
+                }
+                runOnUiThread(() -> {
+                    setBusy(false);
+                    new AlertDialog.Builder(this)
+                            .setTitle("选择 IPA 文件（内置高速选择）")
+                            .setItems(labels, (d, which) -> loadIpaViaAdb(paths[which]))
+                            .setNegativeButton("取消", null)
+                            .show();
+                });
+            } catch (Exception e) {
+                appendLog("[选包扫描失败] " + e.getMessage());
+                runOnUiThread(() -> {
+                    pkgStatus.setText("扫描失败：" + e.getMessage());
+                    pkgStatus.setTextColor(TEXT_ERR);
+                    setBusy(false);
+                });
+            }
+        }).start();
+    }
+
+    private void loadIpaViaAdb(String remotePath) {
+        if (busy) return;
+        setBusy(true);
+        btnInstall.setVisibility(View.GONE);
+        selectedBundleId = null;
+        String safe = "'" + remotePath.replace("'", "'\\''") + "'";
+        runOnUiThread(() -> {
+            pkgStatus.setText("正在读取 " + remotePath + " …");
+            pkgStatus.setTextColor(TEXT_SUB);
+        });
+        new Thread(() -> {
+            try (AdbClient adb = openAdb()) {
+                String szStr = adb.shell("wc -c < " + safe).text().trim();
+                long sz = Long.parseLong(szStr.replaceAll("[^0-9]", ""));
+                check(sz > 0 && sz <= MAX_BYTES, "文件大小超出限制: " + formatMb(sz));
+                String b64 = adb.shell("base64 " + safe, null, 240000).text().replaceAll("\\s+", "");
+                byte[] raw = Base64.getDecoder().decode(b64);
+                check(raw.length == sz, "读取长度不一致");
+                try (FileOutputStream out = new FileOutputStream(stage)) {
+                    out.write(raw);
+                }
+                boolean skipPlugins = chkSkipPlugins.isChecked();
+                InspectInfo info = inspect(stage, skipPlugins);
+                selectedBundleId = info.bundleId;
+                String text = info.name + "  (" + info.bundleId + ")\n"
+                        + "版本 " + info.version + " · tvOS / ARM64 · " + formatMb(stage.length())
+                        + (info.hasPlugins ? "\n⚠ 包含 PlugIns/（安装时将" + (skipPlugins ? "跳过" : "拦截") + "）" : "");
+                runOnUiThread(() -> {
+                    pkgStatus.setText(text);
+                    pkgStatus.setTextColor(TEXT_OK);
+                    btnInstall.setVisibility(View.VISIBLE);
+                    setBusy(false);
+                });
+                appendLog("[选包] " + info.bundleId + " (" + formatMb(stage.length()) + ") ← " + remotePath);
+            } catch (Exception e) {
+                stage.delete();
+                appendLog("[读取失败] " + e.getMessage());
+                runOnUiThread(() -> {
+                    pkgStatus.setText("读取或检查未通过：" + e.getMessage());
+                    pkgStatus.setTextColor(TEXT_ERR);
+                    setBusy(false);
+                });
             }
         }).start();
     }
@@ -414,9 +508,10 @@ public class Main extends Activity {
                     needRestore = true;
 
                     appendLog("4/7 推送应用包到 iDroid (" + formatMb(tarFile.length()) + ")…");
+                    long tarB64Len = ((tarFile.length() + 2L) / 3L) * 4L;
                     try (FileInputStream tin = new FileInputStream(tarFile)) {
                         adb.shellStreamBase64(
-                                "run-as dev.idroid.panel sh -c 'cd files/tv/" + BOX + " && base64 -d | tar -xf -'",
+                                "run-as dev.idroid.panel sh -c 'cd files/tv/" + BOX + " && head -c " + tarB64Len + " | base64 -d | tar -xf -'",
                                 tin, 96 * 1024, 240000);
                     }
                     if (allowOverwrite) {
@@ -486,14 +581,16 @@ public class Main extends Activity {
 
     private void putVerified(AdbClient adb, String path, byte[] data, String mode) throws IOException {
         String expected = sha256(data);
-        String b64 = Base64.getEncoder().encodeToString(data);
-        byte[] payload = (b64 + "\n").getBytes(StandardCharsets.US_ASCII);
+        byte[] b64Bytes = Base64.getEncoder().encode(data);
+        byte[] payload = new byte[b64Bytes.length + 1];
+        System.arraycopy(b64Bytes, 0, payload, 0, b64Bytes.length);
+        payload[b64Bytes.length] = '\n';
         String out = adb.shell(
-                "run-as dev.idroid.panel sh -c 'cd files/tv && base64 -d > " + path
+                "run-as dev.idroid.panel sh -c 'cd files/tv && head -c " + b64Bytes.length + " | base64 -d > " + path
                         + " && chmod " + mode + " " + path + " && sha256sum " + path + "'",
                 payload, 180000).text().trim();
         if (!out.startsWith(expected)) {
-            throw new IOException("文件校验失败: " + path);
+            throw new IOException("文件校验失败: " + path + " (" + out + ")");
         }
     }
 
