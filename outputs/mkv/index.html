@@ -1,0 +1,31 @@
+<!doctype html><html lang=zh><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>云端影院 · 115</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;max-width:640px;padding:38px 22px;background:#0c1523;color:#f2f6ff;font:16px system-ui}small,#status{color:#94b5cf;font-size:14px}h1{font-size:28px;margin:12px 0}b{color:#60e5ca}input,button{display:block;width:100%;border:1px solid #33465a;padding:15px;border-radius:13px;margin:10px 0;font:inherit;background:#172638;color:inherit;text-align:left;overflow-wrap:anywhere}button{cursor:pointer}button.main{background:#60e5ca;color:#082227;text-align:center;font-weight:bold}button:disabled{opacity:.5}#exit{width:auto;float:right;font-size:13px;margin:0;padding:8px}p{line-height:1.6} [hidden]{display:none!important}
+</style>
+<button hidden id=exit>退出登录</button><b>115　/　私有影院</b><h1 id=title>MKV 在线选片</h1><small>HTTPS · dav.example.org/dav/</small>
+<p id=status>请输入 CD2 的只读 WebDAV 账号，不是 115 密码。</p>
+<form id=login autocomplete=off><input id=user required placeholder="WebDAV 用户名" autocapitalize=none spellcheck=false><input id=pw type=password required autocomplete=off placeholder="WebDAV 密码"><button class=main>登录并浏览</button></form>
+<div id=list></div><small>仅本机临时会话 · 30 分钟后关闭<br>首测建议选 1080p MKV（H.264 / AAC）</small>
+<script>
+const $=x=>document.getElementById(x),key=location.hash.slice(1);history.replaceState(null,'','/');
+let busy=false;
+function btn(name,fn){let b=document.createElement('button');b.textContent=name;b.onclick=fn;$('list').append(b)}
+async function act(op,data=''){
+ if(busy)return;busy=true;$('status').textContent='正在连接…';
+ try{
+ let r=await fetch('/'+op,{method:'POST',headers:{'X-Session':key},body:data,cache:'no-store'});
+ let t=await r.text();if(!r.ok)throw Error(t||'会话失效，请重新打开');
+ $('login').hidden=true;$('exit').hidden=false;$('list').replaceChildren();
+ if(op==='pick'){$('title').textContent='已选片';$('status').textContent='视频分段读取成功。电脑将通过 ADB 读取所选影片进行转封装。请回到聊天回复「已选好」，保持手机联网。';btn('返回目录',()=>act('ls',cur));return}
+ let [path,...rows]=t.split('\n');cur=path;$('title').textContent=decodeURIComponent(path.slice(5))||'我的网盘';
+ $('status').textContent='点目录进入，点影片确认测试。';
+ if(path!='/dav/')btn('← 上一级',()=>act('ls',path.replace(/[^/]+\/$/,'')));
+ for(let row of rows){if(!row)continue;let p=row.slice(1),dir=row[0]==='D',name=decodeURIComponent(p.replace(/\/$/,'').split('/').pop());
+ btn((dir?'▸　':'▶　')+name,()=>dir?act('ls',p):confirm('通过电脑转封装测试在线播放：'+name+'？')&&act('pick',p))}
+ scrollTo(0,0)
+ }catch(e){$('status').textContent=e.message}finally{busy=false}
+}
+let cur='/dav/';
+$('login').onsubmit=e=>{e.preventDefault();let u=$('user').value.trim(),p=$('pw').value;$('pw').value='';act('login',u+'\n'+p)};
+$('exit').onclick=async()=>{await fetch('/exit',{method:'POST',headers:{'X-Session':key}});document.body.textContent='已退出'};
+</script></html>
